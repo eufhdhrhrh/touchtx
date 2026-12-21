@@ -132,7 +132,7 @@
   <label><span>Receiver No.<small>Same as Model Setup → Internal RF → Receiver No. on your radio (Model Match). 0 if unsure.</small></span><input id="pRx" type="number" min="0" max="63"></label>
   <label><span>Channel order<small>Betaflight default is AETR</small></span><select id="pOrder"><option>AETR</option><option>TAER</option><option>AERT</option><option>RETA</option></select></label>
   <label><span>Stick mode</span><select id="pMode"><option value="2">Mode 2 (throttle left)</option><option value="1">Mode 1 (throttle right)</option></select></label>
-  <label><span>Controller throttle<small>Game controller sticks spring back to center</small></span><select id="pPadThr"><option value="r2">R2 / right trigger</option><option value="stick">Throttle stick (center = 50%)</option></select></label>
+  <label><span>Controller throttle<small>Game controller sticks spring back to center</small></span><select id="pPadThr"><option value="r2">R2 / RT (right trigger)</option><option value="stick">Throttle stick (center = 50%)</option></select></label>
   <label><span>Controller deadzone %</span><input id="pDz" type="number" min="0" max="20"></label>
   <label><span>Module link speed<small>Leave at 400000 unless your module needs another</small></span><select id="pBaud"><option>400000</option><option>921600</option><option>1870000</option><option>115200</option></select></label>
   <label><span>Touch: arm needs throttle down</span><input id="pArmSafe" type="checkbox"></label>
@@ -167,12 +167,13 @@
   </ol>
   <h3>Touch</h3>
   <p>Grab a stick anywhere inside its circle. Throttle stays where you leave it, and the other axes spring back. <b>STOP</b> or <kbd>Space</kbd> puts throttle at minimum and disarms.</p>
-  <h3>PS5 / game controller</h3>
+  <h3>PS5 / Xbox / game controller</h3>
   <ul>
     <li>Connect it to this device (USB or Bluetooth) and press any button. The sticks turn blue.</li>
-    <li>Throttle <b>R2</b>, yaw left stick, roll/pitch right stick (Mode 2).</li>
-    <li><b>Arm: hold L1 + R1 together</b>. <b>Disarm: Circle</b>, or L1 + R1 again.</li>
-    <li>SB: D-pad ↑/↓ &nbsp; SC: D-pad ←/→ &nbsp; SD: Triangle &nbsp; SE: hold Square.</li>
+    <li>Throttle <b>R2</b> (Xbox: <b>RT</b>), yaw left stick, roll/pitch right stick (Mode 2).</li>
+    <li><b>Arm: hold L1 + R1</b> (Xbox: <b>LB + RB</b>) for half a second. <b>Disarm: Circle</b> (Xbox: <b>B</b>), or hold L1 + R1 again.</li>
+    <li>SB: D-pad ↑/↓ &nbsp; SC: D-pad ←/→ &nbsp; SD: Triangle (Xbox: Y) &nbsp; SE: hold Square (Xbox: X).</li>
+    <li>Other controllers that Chrome lists as standard (8BitDo, Switch Pro, etc.) use the same positions.</li>
     <li>If the controller disconnects, TouchTX disarms and drops throttle.</li>
   </ul>
   <h3>Channels sent</h3>
