@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e0f11">
+<meta name="description" content="Fly an ExpressLRS quad from your browser: touch sticks or a game controller, through your EdgeTX radio's USB port. No radio setup.">
+<title>TouchTX: browser sticks for EdgeTX + ExpressLRS</title>
+<style>
+  :root { --bg:#0e0f11; --body:#1b1d20; --edge:#30343a; --ink:#e9ecef; --dim:#8a929b; --accent:#f0b429;
+          --ok:#35c46a; --warn:#f5a524; --bad:#e5484d; --panel:#15171a; }
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); overflow:hidden;
+    font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:none; overscroll-behavior:none; }
+  button, select, input { font:inherit; color:inherit; }
+  button { cursor:pointer; touch-action:manipulation; }
+
+  .app { position:absolute; inset:0; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .center { width: clamp(240px, 26vw, 330px); display:flex; flex-direction:column; gap:8px; align-self:stretch; justify-content:center; }
+
+  /* gimbals */
+  .gimbal { position:relative; border-radius:50%; aspect-ratio:1; justify-self:center; touch-action:none;
+    width: min(calc(100vh - 24px), calc((100vw - clamp(240px, 26vw, 330px) - 60px) / 2));
+    background: radial-gradient(circle, #2b2f34 0, #17191c 70%); border:3px solid var(--edge); }
+  .gimbal::before, .gimbal::after { content:""; position:absolute; background:#363b41; }
+  .gimbal::before { left:50%; top:8%; bottom:8%; width:2px; margin-left:-1px; }
+  .gimbal::after { top:50%; left:8%; right:8%; height:2px; margin-top:-1px; }
+  .cap { position:absolute; width:22%; aspect-ratio:1; border-radius:50%; left:50%; top:50%; transform:translate(-50%,-50%);
+    background: radial-gradient(circle at 35% 30%, #6b7179, #2c3035); border:3px solid #0d0e10; box-shadow:0 6px 14px rgba(0,0,0,.5);
+    pointer-events:none; z-index:2; }
+  .gimbal.active .cap { border-color:var(--accent); }
+  .gimbal.pad .cap { border-color:#5aa9ff; }
+  .gl { position:absolute; font-size:11px; color:var(--dim); pointer-events:none; }
+  .gl.t { top:2.5%; left:50%; transform:translateX(-50%); } .gl.b { bottom:2.5%; left:50%; transform:translateX(-50%); }
+  .gl.l { left:3%; top:50%; transform:translateY(-50%); }  .gl.r { right:3%; top:50%; transform:translateY(-50%); }
+
+  /* center panel */
+  .bar { display:flex; gap:6px; align-items:center; }
+  .bar select { flex:1; min-width:0; background:var(--panel); border:2px solid var(--edge); border-radius:10px; padding:6px 8px; }
+  .icon { background:var(--panel); border:2px solid var(--edge); border-radius:10px; padding:6px 9px; }
+  .status { background:var(--panel); border:2px solid var(--edge); border-radius:12px; padding:7px 9px; font:12px/1.4 ui-monospace,Menlo,Consolas,monospace; }
+  .status .row { display:flex; justify-content:space-between; gap:8px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:5px; vertical-align:middle; }
+  .dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
+  .armed { color:var(--bad); font-weight:800; }
+  .sws { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .sw { display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .sw .lbl { font-size:11px; font-weight:700; }
+  .track { width:100%; display:flex; gap:3px; padding:3px; background:#101214; border:2px solid var(--edge); border-radius:10px; }
+  .pos { flex:1; height:30px; border-radius:7px; display:grid; place-items:center; font-size:10px; color:var(--dim); background:#1a1c1f; }
+  .pos.on { background:var(--accent); color:#111; font-weight:800; }
+  .sw.arm .pos.on.hi { background:var(--bad); color:#fff; }
+  .round { width:46px; height:46px; border-radius:50%; border:3px solid var(--edge); background: radial-gradient(circle at 35% 30%, #4a4f55, #23262a); position:relative; touch-action:none; }
+  .round.on { background: radial-gradient(circle at 35% 30%, #ffd66b, var(--accent)); color:#111; }
+  .round i { position:absolute; left:50%; top:4px; width:4px; height:14px; margin-left:-2px; background:var(--accent); border-radius:2px; transform-origin:2px 19px; }
+  .actions { display:flex; gap:6px; }
+  .btn { flex:1; border:2px solid var(--edge); background:var(--panel); border-radius:999px; padding:9px 10px; font-weight:700; }
+  .btn.ok { border-color:var(--ok); color:var(--ok); }
+  .stop { flex:1; border:none; background:var(--bad); color:#fff; border-radius:999px; padding:9px 10px; font-weight:800; letter-spacing:.5px; }
+  .src { font-size:11px; color:var(--dim); text-align:center; }
+
+  .banner { position:fixed; top:14px; left:50%; transform:translateX(-50%); background:var(--bad); color:#fff; padding:10px 16px;
+    border-radius:12px; font-weight:700; display:none; z-index:40; max-width:90vw; text-align:center; }
+
+  /* dialogs */
+  dialog { background:#181a1d; color:var(--ink); border:2px solid var(--edge); border-radius:16px; padding:0; max-width:min(560px,94vw); max-height:92vh; }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  .dlg { padding:16px 18px; overflow:auto; max-height:92vh; -webkit-user-select:text; user-select:text; }
+  .dlg h2 { margin:0 0 10px; font-size:18px; } .dlg h3 { margin:14px 0 6px; font-size:14px; color:var(--accent); }
+  .dlg p, .dlg li { color:#c9ced4; font-size:13px; } .dlg ol, .dlg ul { padding-left:18px; margin:6px 0; }
+  .dlg label { display:grid; grid-template-columns: 1fr auto; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #24272b; font-size:13px; }
+  .dlg label small { display:block; color:var(--dim); font-size:11px; }
+  .dlg input, .dlg select { background:var(--panel); border:2px solid var(--edge); border-radius:8px; padding:5px 8px; width:150px; }
+  .dlg input[type=checkbox] { width:auto; }
+  .dlg .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .dlg .row button { border:2px solid var(--edge); background:var(--panel); border-radius:10px; padding:7px 12px; }
+  .dlg .row .primary { border-color:var(--accent); color:var(--accent); }
+  .dlg .warnbox { border:2px solid var(--bad); border-radius:10px; padding:8px 10px; color:#ffd0d1; font-size:13px; }
+  kbd { background:#26292d; border:1px solid #3a3f45; border-radius:4px; padding:0 4px; font-size:12px; }
+
+  @media (orientation: portrait) and (max-width: 700px) {
+    .rotate { display:grid !important; }
+  }
+  .rotate { display:none; position:fixed; inset:0; z-index:60; background:var(--bg); place-items:center; text-align:center; font-size:20px; padding:30px; }
+  @media (max-height: 430px) { .status { font-size:11px; padding:5px 7px; } .pos { height:26px; } .round { width:40px; height:40px; } .btn,.stop { padding:7px 8px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="gimbal" id="gL"><div class="cap"></div>
+    <span class="gl t">THR ↑ stays</span><span class="gl b">THR ↓</span><span class="gl l">YAW</span><span class="gl r">YAW</span></div>
+
+  <div class="center">
+    <div class="bar">
+      <select id="profileSel" title="Profile"></select>
+      <button class="icon" id="settingsBtn" title="Profile settings">⚙</button>
+      <button class="icon" id="helpBtn" title="How to use">?</button>
+      <button class="icon" id="fsBtn" title="Fullscreen">⛶</button>
+    </div>
+    <div class="status">
+      <div class="row"><span><span class="dot" id="linkDot"></span><span id="linkTxt">Not connected</span></span><span id="armTxt">DISARMED</span></div>
+      <div class="row"><span id="lqTxt">LQ --  RSSI --</span><span id="hzTxt">-- Hz</span></div>
+      <div class="row"><span id="batTxt">BAT --</span><span id="fmTxt"></span></div>
+    </div>
+    <div class="sws">
+      <div class="sw arm" data-sw="SA" data-pos="2"><div class="lbl">ARM</div><div class="track"></div></div>
+      <div class="sw" data-sw="SB" data-pos="3"><div class="lbl">SB</div><div class="track"></div></div>
+      <div class="sw" data-sw="SC" data-pos="3"><div class="lbl">SC</div><div class="track"></div></div>
+      <div class="sw" data-sw="SD" data-pos="2"><div class="lbl">SD</div><div class="track"></div></div>
+      <div class="sw"><div class="lbl">SE</div><button class="round" id="SE">SE</button></div>
+      <div class="sw"><div class="lbl">S1</div><div class="round" id="S1"><i></i></div></div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="connectBtn">Connect radio</button>
+      <button class="stop" id="stopBtn">STOP</button>
+    </div>
+    <div class="src" id="srcTxt">Input: touch</div>
+  </div>
+
+  <div class="gimbal" id="gR"><div class="cap"></div>
+    <span class="gl t">PITCH</span><span class="gl b">PITCH</span><span class="gl l">ROLL</span><span class="gl r">ROLL</span></div>
+</div>
+<div class="banner" id="banner"></div>
+<div class="rotate">Turn your phone sideways 📱↔️</div>
+
+<dialog id="settingsDlg"><div class="dlg">
+  <h2>Profile</h2>
+  <label>Name<input id="pName" maxlength="24"></label>
+  <label><span>Receiver No.<small>Same as Model Setup → Internal RF → Receiver No. on your radio (Model Match). 0 if unsure.</small></span><input id="pRx" type="number" min="0" max="63"></label>
+  <label><span>Channel order<small>Betaflight default is AETR</small></span><select id="pOrder"><option>AETR</option><option>TAER</option><option>AERT</option><option>RETA</option></select></label>
+  <label><span>Stick mode</span><select id="pMode"><option value="2">Mode 2 (throttle left)</option><option value="1">Mode 1 (throttle right)</option></select></label>
+  <label><span>Controller throttle<small>Game controller sticks spring back to center</small></span><select id="pPadThr"><option value="r2">R2 / right trigger</option><option value="stick">Throttle stick (center = 50%)</option></select></label>
+  <label><span>Controller deadzone %</span><input id="pDz" type="number" min="0" max="20"></label>
+  <label><span>Module link speed<small>Leave at 400000 unless your module needs another</small></span><select id="pBaud"><option>400000</option><option>921600</option><option>1870000</option><option>115200</option></select></label>
+  <label><span>Touch: arm needs throttle down</span><input id="pArmSafe" type="checkbox"></label>
+  <div class="row">
+    <button class="primary" id="saveP">Save</button>
+    <button id="newP">New profile</button>
+    <button id="dupP">Duplicate</button>
+    <button id="delP">Delete</button>
+    <button id="expP">Export</button>
+    <button id="impP">Import</button>
+    <button id="closeP">Close</button>
+  </div>
+  <p style="margin-top:12px">Profiles are stored only in this browser. Use Export to move them to another device.</p>
+</div></dialog>
+
+<dialog id="helpDlg"><div class="dlg">
+  <h2>TouchTX</h2>
+  <div class="warnbox"><b>Experimental. Props off for your first tries.</b> While TouchTX is connected, your radio's own sticks and switches do nothing. <b>To give control back to the radio:</b> on EdgeTX 2.12 or newer, tap Disconnect; on 2.11 or older, unplug the USB cable. <b>Keep the radio's own throttle down and arm switch off</b>, because it takes over as soon as it gets control back. If this page stops sending (tab closed, cable pulled, phone locked), the ELRS module stops transmitting within about 1 s and your receiver goes into failsafe. Set up failsafe in Betaflight before flying.</div>
+  <h3>What you need</h3>
+  <ul>
+    <li>An EdgeTX radio with an <b>internal ExpressLRS</b> module, with a quad already bound to it. RadioMaster: <b>Pocket, Zorro, Boxer, TX12 MKII, MT12, GX12, TX15, TX16S MKII / MK3</b> (ELRS versions). Radios that only have ELRS as an add-on module in the back bay aren't supported.</li>
+    <li><b>Chrome or Edge</b> on a computer, or <b>Chrome on Android</b>. iPhone/iPad browsers can't use USB.</li>
+    <li>On the radio, <b>SYS → Hardware → USB-VCP = CLI</b> (the default on ELRS radios).</li>
+  </ul>
+  <h3>Fly</h3>
+  <ol>
+    <li>On the radio, select your normal model for the quad.</li>
+    <li>Plug the radio into this device by USB and choose <b>USB Serial (VCP)</b>.</li>
+    <li>Here, set your <b>Receiver No.</b> in ⚙ if you use Model Match.</li>
+    <li>Throttle down, tap <b>Connect radio</b>, and pick the radio in the list.</li>
+    <li>When the dot turns green and LQ shows, arm and fly. Arming is sent on CH5 (AUX1), as in standard ELRS setups.</li>
+  </ol>
+  <h3>Touch</h3>
+  <p>Grab a stick anywhere inside its circle. Throttle stays where you leave it, and the other axes spring back. <b>STOP</b> or <kbd>Space</kbd> puts throttle at minimum and disarms.</p>
+  <h3>PS5 / game controller</h3>
+  <ul>
+    <li>Connect it to this device (USB or Bluetooth) and press any button. The sticks turn blue.</li>
+    <li>Throttle <b>R2</b>, yaw left stick, roll/pitch right stick (Mode 2).</li>
+    <li><b>Arm: hold L1 + R1 together</b>. <b>Disarm: Circle</b>, or L1 + R1 again.</li>
+    <li>SB: D-pad ↑/↓ &nbsp; SC: D-pad ←/→ &nbsp; SD: Triangle &nbsp; SE: hold Square.</li>
+    <li>If the controller disconnects, TouchTX disarms and drops throttle.</li>
+  </ul>
+  <h3>Channels sent</h3>
+  <p>CH1-4 sticks (your channel order), CH5 arm, CH6 SB, CH7 SC, CH8 SD, CH9 SE, CH10 S1.</p>
+  <p style="color:var(--dim)">Not affiliated with EdgeTX, ExpressLRS, Betaflight or any radio maker. Use at your own risk.</p>
+  <div class="row"><button class="primary" id="closeH">Got it</button></div>
+</div></dialog>
+
+<script>
+"use strict";
+/* ================= state ================= */
+const RES = 1024;
+const st = { ail:0, ele:0, thr:-RES, rud:0, SA:-RES, SB:-RES, SC:-RES, SD:-RES, SE:-RES, S1:0 };
+const clamp = v => Math.max(-RES, Math.min(RES, Math.round(v)));
+let source = "touch";            // "touch" | "pad"
+
+/* ================= profiles (localStorage) ================= */
+const DEF = { name:"My quad", rx:0, order:"AETR", mode:"2", padThr:"r2", dz:5, baud:"400000", armSafe:true };
+const LS = "touchtx.profiles.v1", LSCUR = "touchtx.current.v1";
+let profiles = JSON.parse(localStorage.getItem(LS) || "null") || [ { ...DEF } ];
+let cur = Math.min(+localStorage.getItem(LSCUR) || 0, profiles.length - 1);
+const P = () => profiles[cur];
+const saveAll = () => { localStorage.setItem(LS, JSON.stringify(profiles)); localStorage.setItem(LSCUR, cur); };
+const profileSel = document.getElementById("profileSel");
+function renderProfiles() {
+  profileSel.innerHTML = "";
+  profiles.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = p.name; profileSel.appendChild(o); });
+  profileSel.value = cur;
+}
+profileSel.onchange = () => {
+  if (link.state !== "off") { flash("Disconnect before switching profile"); profileSel.value = cur; return; }
+  cur = +profileSel.value; saveAll(); applyModeLabels();
+};
+const sd = document.getElementById("settingsDlg"), hd = document.getElementById("helpDlg");
+const fld = id => document.getElementById(id);
+function fillForm() {
+  const p = P(); fld("pName").value = p.name; fld("pRx").value = p.rx; fld("pOrder").value = p.order; fld("pMode").value = p.mode;
+  fld("pPadThr").value = p.padThr; fld("pDz").value = p.dz; fld("pBaud").value = p.baud; fld("pArmSafe").checked = p.armSafe;
+}
+function readForm() {
+  return { name: fld("pName").value.trim() || "Profile", rx: Math.max(0, Math.min(63, +fld("pRx").value | 0)), order: fld("pOrder").value,
+    mode: fld("pMode").value, padThr: fld("pPadThr").value, dz: Math.max(0, Math.min(20, +fld("pDz").value || 0)),
+    baud: fld("pBaud").value, armSafe: fld("pArmSafe").checked };
+}
+fld("settingsBtn").onclick = () => { fillForm(); sd.showModal(); };
+fld("saveP").onclick = () => { if (link.state !== "off") { flash("Disconnect first"); return; } profiles[cur] = readForm(); saveAll(); renderProfiles(); applyModeLabels(); sd.close(); };
+fld("newP").onclick = () => { profiles.push({ ...DEF, name: "Profile " + (profiles.length + 1) }); cur = profiles.length - 1; saveAll(); renderProfiles(); fillForm(); };
+fld("dupP").onclick = () => { profiles.push({ ...readForm(), name: readForm().name + " copy" }); cur = profiles.length - 1; saveAll(); renderProfiles(); fillForm(); };
+fld("delP").onclick = () => { if (profiles.length < 2) { flash("Keep at least one profile"); return; } profiles.splice(cur, 1); cur = 0; saveAll(); renderProfiles(); fillForm(); };
+fld("expP").onclick = () => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(profiles, null, 2)], { type: "application/json" }));
+  a.download = "touchtx-profiles.json"; a.click();
+};
+fld("impP").onclick = () => {
+  const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json";
+  i.onchange = async () => {
+    try {
+      const arr = JSON.parse(await i.files[0].text());
+      if (!Array.isArray(arr)) throw new Error("not a profile list");
+      profiles = arr.map(p => ({ ...DEF, ...p, rx: Math.max(0, Math.min(63, +p.rx | 0)) })); cur = 0; saveAll(); renderProfiles(); fillForm();
+    } catch (e) { flash("Import failed: " + e.message); }
+  };
+  i.click();
+};
+fld("closeP").onclick = () => sd.close();
+fld("helpBtn").onclick = () => hd.showModal();
+fld("closeH").onclick = () => { hd.close(); localStorage.setItem("touchtx.seenHelp", "1"); };
+fld("fsBtn").onclick = async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    else await document.exitFullscreen();
+    if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
+  } catch (e) { flash("Fullscreen not available"); }
+};
+
+/* ================= UI: switches, SE, S1 ================= */
+let flashT = 0;
+function flash(msg, color) {
+  const b = document.getElementById("banner"); b.textContent = msg; b.style.background = color || "var(--bad)"; b.style.display = "block";
+  clearTimeout(flashT); flashT = setTimeout(() => b.style.display = "none", 2200);
+}
+const swVals = n => n === 2 ? [-RES, RES] : [-RES, 0, RES];
+document.querySelectorAll("[data-sw]").forEach(el => {
+  const id = el.dataset.sw, n = +el.dataset.pos, names = n === 2 ? (id === "SA" ? ["off", "ARM"] : ["up", "down"]) : ["up", "mid", "down"];
+  swVals(n).forEach((v, i) => {
+    const p = document.createElement("div"); p.className = "pos" + (v > 0 ? " hi" : ""); p.textContent = names[i];
+    p.addEventListener("pointerdown", e => { e.preventDefault(); setSw(id, v); });
+    el.querySelector(".track").appendChild(p);
+  });
+});
+function renderSw() {
+  document.querySelectorAll("[data-sw]").forEach(el => {
+    const vals = swVals(+el.dataset.pos);
+    el.querySelectorAll(".pos").forEach((p, i) => p.classList.toggle("on", vals[i] === st[el.dataset.sw]));
+  });
+}
+function setSw(id, v, quiet) {
+  if (id === "SA" && v > 0 && P().armSafe && st.thr > -RES + 60) { flash("Lower the throttle before arming"); return false; }
+  st[id] = v; renderSw(); if (!quiet && navigator.vibrate) navigator.vibrate(15);
+  return true;
+}
+renderSw();
+const seBtn = fld("SE");
+const seSet = on => { st.SE = on ? RES : -RES; seBtn.classList.toggle("on", on); };
+seBtn.addEventListener("pointerdown", e => { e.preventDefault(); seBtn.setPointerCapture(e.pointerId); seSet(true); });
+["pointerup", "pointercancel", "lostpointercapture"].forEach(t => seBtn.addEventListener(t, () => seSet(false)));
+const knob = fld("S1"); let kS = null, kTap = 0;
+const renderKnob = () => knob.querySelector("i").style.transform = `rotate(${st.S1 / RES * 135}deg)`;
+knob.addEventListener("pointerdown", e => {
+  e.preventDefault(); knob.setPointerCapture(e.pointerId);
+  const now = performance.now(); if (now - kTap < 300) { st.S1 = 0; renderKnob(); } kTap = now;
+  kS = { x: e.clientX, y: e.clientY, v: st.S1 };
+});
+knob.addEventListener("pointermove", e => { if (kS) { st.S1 = clamp(kS.v + ((kS.y - e.clientY) + (e.clientX - kS.x)) * 8); renderKnob(); } });
+["pointerup", "pointercancel"].forEach(t => knob.addEventListener(t, () => kS = null));
+renderKnob();
+
+/* ================= touch gimbals ================= */
+// which state keys each gimbal drives depends on stick mode
+function axesFor(id) {
+  const m2 = P().mode !== "1";
+  if (id === "gL") return m2 ? { x: "rud", y: "thr" } : { x: "rud", y: "ele" };
+  return m2 ? { x: "ail", y: "ele" } : { x: "ail", y: "thr" };
+}
+function applyModeLabels() {
+  const m2 = P().mode !== "1";
+  fld("gL").querySelector(".t").textContent = m2 ? "THR ↑ stays" : "PITCH";
+  fld("gL").querySelector(".b").textContent = m2 ? "THR ↓" : "PITCH";
+  fld("gR").querySelector(".t").textContent = m2 ? "PITCH" : "THR ↑ stays";
+  fld("gR").querySelector(".b").textContent = m2 ? "PITCH" : "THR ↓";
+  renderCaps();
+}
+const caps = {};
+function renderCaps() {
+  for (const id of ["gL", "gR"]) {
+    const el = fld(id), a = axesFor(id), r = el.clientWidth * 0.36, cap = el.querySelector(".cap");
+    cap.style.left = `calc(50% + ${st[a.x] / RES * r}px)`; cap.style.top = `calc(50% + ${-st[a.y] / RES * r}px)`;
+  }
+}
+for (const id of ["gL", "gR"]) {
+  const el = fld(id); let ptr = null, sx = 0, sy = 0, vx = 0, vy = 0;
+  const range = () => el.clientWidth * 0.38;
+  el.addEventListener("pointerdown", e => {
+    if (ptr !== null || source === "pad") return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const a = axesFor(id); ptr = e.pointerId; sx = e.clientX; sy = e.clientY; vx = st[a.x]; vy = st[a.y]; el.classList.add("active");
+  });
+  el.addEventListener("pointermove", e => {
+    if (e.pointerId !== ptr) return;
+    const a = axesFor(id);
+    st[a.x] = clamp(vx + (e.clientX - sx) / range() * RES); st[a.y] = clamp(vy - (e.clientY - sy) / range() * RES); renderCaps();
+  });
+  const rel = e => {
+    if (e.pointerId !== ptr) return; ptr = null; el.classList.remove("active");
+    const a = axesFor(id); st[a.x] = 0; if (a.y !== "thr") st[a.y] = 0; renderCaps();
+  };
+  el.addEventListener("pointerup", rel); el.addEventListener("pointercancel", rel); el.addEventListener("lostpointercapture", rel);
+}
+window.addEventListener("resize", renderCaps);
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+/* ================= STOP ================= */
+function stopAll(msg) {
+  st.thr = -RES; st.SA = -RES; renderSw(); renderCaps(); flash(msg || "STOP: throttle min, disarmed");
+}
+fld("stopBtn").addEventListener("pointerdown", e => { e.preventDefault(); stopAll(); });
+window.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); stopAll(); } });
+
+/* ================= game controller ================= */
+let padIdx = null, padPrev = [], armHoldT = 0;
+window.addEventListener("gamepadconnected", e => { padIdx = e.gamepad.index; source = "pad"; fld("srcTxt").textContent = "Input: " + e.gamepad.id.slice(0, 40);
+  document.querySelectorAll(".gimbal").forEach(g => g.classList.add("pad")); });
+window.addEventListener("gamepaddisconnected", e => {
+  if (e.gamepad.index !== padIdx) return;
+  padIdx = null; source = "touch"; fld("srcTxt").textContent = "Input: touch";
+  document.querySelectorAll(".gimbal").forEach(g => g.classList.remove("pad"));
+  stopAll("Controller disconnected: disarmed, throttle min");
+});
+function pollPad() {
+  if (padIdx === null) return;
+  const gp = navigator.getGamepads()[padIdx]; if (!gp) return;
+  const dz = P().dz / 100, ax = i => { const v = gp.axes[i] || 0; return Math.abs(v) < dz ? 0 : Math.sign(v) * (Math.abs(v) - dz) / (1 - dz); };
+  const b = i => gp.buttons[i] ? gp.buttons[i].pressed : false, bv = i => gp.buttons[i] ? gp.buttons[i].value : 0;
+  const edge = i => b(i) && !padPrev[i];
+  const m2 = P().mode !== "1";
+  const lx = ax(0), ly = -ax(1), rx = ax(2), ry = -ax(3);
+  st.rud = clamp(lx * RES);
+  if (m2) { st.ail = clamp(rx * RES); st.ele = clamp(ry * RES); } else { st.ail = clamp(rx * RES); st.ele = clamp(ly * RES); }
+  if (P().padThr === "r2") st.thr = clamp(bv(7) * 2 * RES - RES);
+  else st.thr = clamp((m2 ? ly : ry) * RES);
+  // arm: hold L1+R1 for 0.4 s; disarm: Circle or L1+R1 again
+  if (b(4) && b(5)) {
+    if (!armHoldT) armHoldT = performance.now();
+    else if (armHoldT > 0 && performance.now() - armHoldT > 400) {
+      if (st.SA > 0) setSw("SA", -RES); else setSw("SA", RES);
+      armHoldT = -1;                       // wait for release
+    }
+  } else armHoldT = 0;
+  if (edge(1)) setSw("SA", -RES);         // Circle
+  if (edge(12)) setSw("SB", Math.max(-RES, st.SB - RES)); if (edge(13)) setSw("SB", Math.min(RES, st.SB + RES));
+  if (edge(14)) setSw("SC", Math.max(-RES, st.SC - RES)); if (edge(15)) setSw("SC", Math.min(RES, st.SC + RES));
+  if (edge(3)) setSw("SD", st.SD > 0 ? -RES : RES);
+  seSet(b(2));
+  padPrev = gp.buttons.map(x => x.pressed);
+  renderCaps();
+}
+
+/* ================= CRSF ================= */
+function crc8(poly, bytes, from, to) {
+  let c = 0;
+  for (let i = from; i < to; i++) { c ^= bytes[i]; for (let k = 0; k < 8; k++) c = (c & 0x80) ? ((c << 1) ^ poly) & 0xFF : (c << 1) & 0xFF; }
+  return c;
+}
+const ORDER_KEYS = { A: "ail", E: "ele", T: "thr", R: "rud" };
+function channelsFrame() {
+  const order = P().order.split("").map(c => ORDER_KEYS[c]);
+  const ch = [...order.map(k => st[k]), st.SA, st.SB, st.SC, st.SD, st.SE, st.S1, 0, 0, 0, 0, 0, 0];
+  const f = new Uint8Array(26); f[0] = 0xEE; f[1] = 24; f[2] = 0x16;
+  let bits = 0, avail = 0, o = 3;
+  for (let i = 0; i < 16; i++) {
+    const v = Math.max(0, Math.min(1984, 992 + Math.trunc(ch[i] * 4 / 5)));  // same scaling as EdgeTX: 172..1811
+    bits |= v << avail; avail += 11;
+    while (avail >= 8) { f[o++] = bits & 0xFF; bits >>>= 8; avail -= 8; }
+  }
+  f[25] = crc8(0xD5, f, 2, 25);
+  return f;
+}
+function modelIdFrame(id) {
+  const f = new Uint8Array(10);
+  f.set([0xC8, 8, 0x32, 0xEE, 0xEA, 0x10, 0x05, id & 0xFF]);
+  f[8] = crc8(0xBA, f, 2, 8); f[9] = crc8(0xD5, f, 2, 9);
+  return f;
+}
+// telemetry parser
+let rxBuf = new Uint8Array(0);
+const tele = { lastAny: 0, lq: null, rssi: null, bat: null, fm: "" };
+function onBytes(chunk) {
+  if (link.capture !== null) { link.capture += new TextDecoder().decode(chunk); return; }
+  const nb = new Uint8Array(rxBuf.length + chunk.length); nb.set(rxBuf); nb.set(chunk, rxBuf.length); rxBuf = nb;
+  let i = 0;
+  while (rxBuf.length - i >= 4) {
+    const len = rxBuf[i + 1];
+    if (len < 2 || len > 62) { i++; continue; }
+    if (rxBuf.length - i < len + 2) break;
+    const type = rxBuf[i + 2];
+    if (crc8(0xD5, rxBuf, i + 2, i + 1 + len) !== rxBuf[i + 1 + len]) { i++; continue; }
+    handleFrame(type, rxBuf.subarray(i + 3, i + 1 + len));
+    i += len + 2;
+  }
+  rxBuf = rxBuf.slice(i);
+  if (rxBuf.length > 512) rxBuf = new Uint8Array(0);
+}
+function handleFrame(type, p) {
+  tele.lastAny = performance.now();
+  if (type === 0x14 && p.length >= 10) { tele.rssi = -p[0]; tele.lq = p[2]; tele.lastLink = performance.now(); }
+  else if (type === 0x08 && p.length >= 8) { tele.bat = ((p[0] << 8) | p[1]) / 10; }
+  else if (type === 0x21) { tele.fm = new TextDecoder().decode(p).replace(/\0.*$/s, "").slice(0, 10); }
+}
+
+/* ================= transports: Web Serial (desktop) / WebUSB CDC (Android) ================= */
+class WebSerialT {
+  static ok() { return "serial" in navigator; }
+  async open(baud) {
+    this.port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x0483 }, { usbVendorId: 0x1209 }] });
+    await this.port.open({ baudRate: baud, bufferSize: 4096 });
+    this.writer = this.port.writable.getWriter();
+    this.reading = true;
+    (async () => {
+      while (this.reading && this.port.readable) {
+        const r = this.port.readable.getReader(); this.reader = r;
+        try { for (;;) { const { value, done } = await r.read(); if (done) break; if (value) onBytes(value); } }
+        catch (e) { } finally { r.releaseLock(); }
+        if (!this.reading) break;
+      }
+    })();
+  }
+  async write(u8) { await this.writer.write(u8); }
+  async sendBreak() { await this.port.setSignals({ break: true }); await sleep(60); await this.port.setSignals({ break: false }); }
+  async close() {
+    this.reading = false;
+    try { this.reader && await this.reader.cancel(); } catch (e) {}
+    try { this.writer && this.writer.releaseLock(); } catch (e) {}
+    try { await this.port.close(); } catch (e) {}
+  }
+}
+class WebUsbCdcT {
+  static ok() { return "usb" in navigator; }
+  async open(baud) {
+    const d = this.dev = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0483 }, { vendorId: 0x1209 }] });
+    await d.open(); if (!d.configuration) await d.selectConfiguration(1);
+    let comm = null, data = null;
+    for (const itf of d.configuration.interfaces) {
+      const c = itf.alternates[0].interfaceClass;
+      if (c === 2 && !comm) comm = itf; if (c === 10 && !data) data = itf;
+    }
+    if (!data) throw new Error("radio is not in USB Serial (VCP) mode");
+    this.commIf = comm ? comm.interfaceNumber : null;
+    if (comm) { try { await d.claimInterface(comm.interfaceNumber); } catch (e) {} }
+    await d.claimInterface(data.interfaceNumber);
+    for (const ep of data.alternates[0].endpoints) { if (ep.direction === "out") this.out = ep.endpointNumber; else this.in = ep.endpointNumber; }
+    if (comm) {
+      const lc = new Uint8Array([baud & 255, (baud >> 8) & 255, (baud >> 16) & 255, (baud >> 24) & 255, 0, 0, 8]);
+      await d.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x20, value: 0, index: comm.interfaceNumber }, lc);
+      await d.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x22, value: 3, index: comm.interfaceNumber });
+    }
+    this.reading = true;
+    (async () => {
+      while (this.reading) {
+        try { const r = await d.transferIn(this.in, 64); if (r.data && r.data.byteLength) onBytes(new Uint8Array(r.data.buffer)); }
+        catch (e) { if (this.reading) await new Promise(r => setTimeout(r, 50)); }
+      }
+    })();
+  }
+  async write(u8) { await this.dev.transferOut(this.out, u8); }
+  async sendBreak() {   // CDC SEND_BREAK, 60 ms
+    if (this.commIf == null) throw new Error("no control interface");
+    await this.dev.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x23, value: 60, index: this.commIf });
+  }
+  async close() { this.reading = false; try { await this.dev.close(); } catch (e) {} }
+}
+
+/* ================= link control ================= */
+const link = { state: "off", t: null, busy: false, sent: 0, startedAt: 0, capture: null, canBreak: false, ready: false };
+const enc = new TextEncoder();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function setLink(state, txt) {
+  link.state = state; fld("linkTxt").textContent = txt;
+  fld("linkDot").className = "dot " + (state === "live" ? "ok" : state === "off" ? "" : state === "wait" ? "warn" : "bad");
+  const c = fld("connectBtn"); c.textContent = state === "off" ? "Connect radio" : "Disconnect"; c.classList.toggle("ok", state === "live");
+}
+fld("connectBtn").onclick = async () => {
+  if (link.state !== "off") { await disconnect("Disconnected"); return; }
+  if (st.thr > -RES + 60 || st.SA > 0) { flash("Throttle down and disarmed first"); return; }
+  const T = WebSerialT.ok() ? WebSerialT : WebUsbCdcT.ok() ? WebUsbCdcT : null;
+  if (!T) { flash("This browser can't use USB. Use Chrome or Edge (computer) or Chrome (Android)."); return; }
+  const baud = +P().baud;
+  link.ready = false;
+  link.t = new T();
+  try { await link.t.open(baud); }
+  catch (e) { link.t = null; if (e.name !== "NotFoundError") flash("Couldn't open the radio: " + e.message); return; }
+  setLink("wait", "Starting passthrough…");
+  rxBuf = new Uint8Array(0); tele.lastAny = 0; tele.lq = null;
+  try {
+    // EdgeTX CLI: hand the internal RF module to USB (radio stays in this mode until USB is unplugged)
+    link.capture = "";
+    await link.t.write(enc.encode("\r\n"));
+    await sleep(150);
+    await link.t.write(enc.encode("help serialpassthrough\r\n"));
+    await sleep(450);
+    const cli = link.capture; link.capture = null;
+    // EdgeTX 2.12+ lists "hangup" here and also lets a serial BREAK end passthrough (control back to the radio)
+    link.canBreak = /hangup/i.test(cli);
+    link.cliSeen = /serialpassthrough|rfmod|port type/i.test(cli);
+    await link.t.write(enc.encode(`serialpassthrough rfmod 0 ${baud}\r\n`));
+    await sleep(400);
+    rxBuf = new Uint8Array(0);
+    for (let i = 0; i < 4; i++) { await link.t.write(modelIdFrame(P().rx)); await sleep(20); }
+  } catch (e) { await disconnect("Write failed: " + e.message); return; }
+  link.startedAt = performance.now(); link.modelIdT = 0; link.ready = true;   // only now may the send loop stream frames
+  setLink("wait", "Waiting for ELRS module…");
+};
+async function disconnect(msg) {
+  const t = link.t; link.t = null; link.ready = false;
+  setLink("off", msg && msg !== "Disconnected" ? msg : "Not connected");
+  if (t) {
+    // a few disarmed frames, then silence -> module stops transmitting -> receiver failsafe
+    st.thr = -RES; st.SA = -RES; renderSw(); renderCaps();
+    try { for (let i = 0; i < 5; i++) { await t.write(channelsFrame()); await sleep(5); } } catch (e) {}
+    let back = false;
+    if (link.canBreak && t.sendBreak) { try { await t.sendBreak(); back = true; } catch (e) {} }
+    await t.close();
+    if ((!msg || msg === "Disconnected") && tele.lastAny > link.startedAt)
+      flash(back ? "Radio has control again" : "Unplug the USB cable to give control back to the radio", back ? "#2f8f55" : "#b7791f");
+  }
+  if (msg && msg !== "Disconnected") flash(msg);
+}
+if (navigator.serial) navigator.serial.addEventListener("disconnect", () => { if (link.t instanceof WebSerialT) disconnect("Radio unplugged: radio has control again"); });
+if (navigator.usb) navigator.usb.addEventListener("disconnect", () => { if (link.t instanceof WebUsbCdcT) disconnect("Radio unplugged: radio has control again"); });
+
+// hidden page / phone locked: disarm and stop sending
+document.addEventListener("visibilitychange", () => { if (document.hidden && link.state !== "off") disconnect("Page hidden: disarmed and link stopped"); });
+
+// send loop (~250 Hz) in a worker timer so it keeps a steady pace
+const tick = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),4)"], { type: "text/javascript" })));
+tick.onmessage = async () => {
+  pollPad();
+  if (!link.t || !link.ready || link.busy) return;
+  const now = performance.now();
+  // keep re-sending the receiver number now and then (ELRS waits for it after reconnecting)
+  if (now - (link.modelIdT || 0) > 1000) {
+    link.modelIdT = now; link.busy = true;
+    try { await link.t.write(modelIdFrame(P().rx)); } catch (e) {}
+    link.busy = false; return;
+  }
+  link.busy = true;
+  try { await link.t.write(channelsFrame()); link.sent++; }
+  catch (e) { link.busy = false; disconnect("Lost the radio: " + e.message); return; }
+  link.busy = false;
+};
+
+// status (4 Hz)
+setInterval(() => {
+  const now = performance.now();
+  fld("armTxt").textContent = st.SA > 0 ? "ARMED" : "DISARMED"; fld("armTxt").className = st.SA > 0 ? "armed" : "";
+  if (link.state !== "off") {
+    const heard = now - tele.lastAny < 1500, linked = tele.lastLink && now - tele.lastLink < 1500 && tele.lq > 0;
+    if (linked) setLink("live", "Flying via ELRS");
+    else if (heard) setLink("wait", "Module OK, no receiver link");
+    else if (now - link.startedAt > 5000) setLink("err", link.cliSeen ? "No reply from the ELRS module (internal module set to ELRS/CRSF?)" : "Radio didn't answer: set SYS → Hardware → USB-VCP to CLI");
+  }
+  fld("lqTxt").textContent = tele.lq != null && now - (tele.lastLink || 0) < 1500 ? `LQ ${tele.lq}%  RSSI ${tele.rssi}dBm` : "LQ --  RSSI --";
+  fld("batTxt").textContent = tele.bat != null ? `BAT ${tele.bat.toFixed(1)}V` : "BAT --";
+  fld("fmTxt").textContent = tele.fm || "";
+}, 250);
+setInterval(() => { fld("hzTxt").textContent = link.t ? link.sent + " Hz" : "-- Hz"; link.sent = 0; }, 1000);
+
+/* ================= start ================= */
+renderProfiles(); applyModeLabels();
+if (!localStorage.getItem("touchtx.seenHelp")) hd.showModal();
+</script>
+</body>
+</html>
